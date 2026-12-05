@@ -67,4 +67,3 @@ input[type=text],input[type=number],select{padding:10px;border:1px solid var(--l
 /* Canlı harita (Leaflet) */
 .map{position:relative;isolation:isolate}.leaflet-host{position:absolute;inset:0}
 .maptools{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-top:10px}.maptools .inline{flex:1;min-width:200px}
-
