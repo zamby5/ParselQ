@@ -1,0 +1,26 @@
+/* Service Worker: uygulama kabuğu önbelleği. Dosyaları değiştirince VERSION'u artırın. */
+const VERSION = "v1";
+const CACHE = "parsel-platform-" + VERSION;
+const SHELL = ["./", "index.html", "css/style.css", "js/app.js", "js/live.js", "js/pwa.js", "data/mock-parcels.js", "manifest.webmanifest",
+  "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png",
+  "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css", "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"];
+
+self.addEventListener("install", (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(SHELL.map((u) => c.add(u).catch(() => null)))).then(() => self.skipWaiting()));
+});
+self.addEventListener("activate", (e) => {
+  e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((n) => n.startsWith("parsel-platform-") && n !== CACHE).map((n) => caches.delete(n)))).then(() => self.clients.claim()));
+});
+self.addEventListener("fetch", (e) => {
+  const r = e.request, u = new URL(r.url);
+  if (r.method !== "GET") return;                                   // Worker/Groq/Tavily POST istekleri ağa gider
+  const own = u.origin === self.location.origin, leaflet = u.hostname === "unpkg.com";
+  if (!own && !leaflet) return;                                     // harita karoları ve diğer dış istekler önbelleğe alınmaz
+  e.respondWith(caches.match(r).then((hit) => {
+    const net = fetch(r).then((res) => {
+      if (res && res.ok) { const cp = res.clone(); caches.open(CACHE).then((c) => c.put(r, cp)); }
+      return res;
+    }).catch(() => hit || (r.mode === "navigate" ? caches.match("index.html") : Response.error()));
+    return hit || net;                                              // önbellekte varsa anında aç, arka planda yenile
+  }));
+});
