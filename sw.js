@@ -1,12 +1,12 @@
 /* Service Worker: uygulama kabuğu önbelleği. Dosyaları değiştirince VERSION'u artırın. */
-const VERSION = "v1";
+const VERSION = "v2";
 const CACHE = "parsel-platform-" + VERSION;
 const SHELL = ["./", "index.html", "css/style.css", "js/app.js", "js/live.js", "js/pwa.js", "data/mock-parcels.js", "manifest.webmanifest",
   "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png",
   "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css", "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(SHELL.map((u) => c.add(u).catch(() => null)))).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(SHELL.map((u) => c.add(new Request(u, { cache: "reload" })).catch(() => null)))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((n) => n.startsWith("parsel-platform-") && n !== CACHE).map((n) => caches.delete(n)))).then(() => self.clients.claim()));
