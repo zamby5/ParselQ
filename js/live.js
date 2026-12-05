@@ -27,13 +27,14 @@
     });
     window.PlatformMap.onParcel(D.parcels[0].geo);
     setTimeout(function () { map.invalidateSize(); }, 300);
+    if (window.ResizeObserver) new ResizeObserver(function () { map.invalidateSize(); }).observe(host);
   }
   window.PlatformMap = {
     onParcel: function (geo) {
       if (!map) return;
       if (parcelLayer) map.removeLayer(parcelLayer);
       parcelLayer = L.geoJSON(geo, { style: { color: "#F08A3C", weight: 3, fillOpacity: 0.25 } }).addTo(map);
-      map.fitBounds(parcelLayer.getBounds(), { maxZoom: 18, padding: [20, 20] });
+      var bb = parcelLayer.getBounds(); if (bb.isValid()) map.fitBounds(bb, { maxZoom: 18, padding: [20, 20] }); else status("Parsel sınırı haritaya yerleştirilemedi.");
     }
   };
 
@@ -44,25 +45,57 @@
     return Math.abs(s / 2);
   }
   function num(v) { var s = String(v == null ? "" : v); if (s.indexOf(",") > -1) s = s.replace(/\./g, "").replace(",", "."); var n = parseFloat(s); return isNaN(n) ? 0 : n; }
+  /* helpers:start */
+  var KEYS = { ada: ["adano", "ada"], parsel: ["parselno", "parsel"], il: ["ilad", "il", "iladi"], ilce: ["ilcead", "ilce", "ilceadi"],
+    mahalle: ["mahallead", "mahalle", "mahalleadi"], alan: ["alan", "tapualani", "tapualan", "alanm2", "resmialan"] };
+  function norm(k) { return String(k).toLowerCase().replace(/[^a-z0-9]/g, ""); }
+  function pick(p, list) {
+    var m = {}; Object.keys(p).forEach(function (k) { m[norm(k)] = p[k]; });
+    for (var i = 0; i < list.length; i++) if (m[list[i]] != null && m[list[i]] !== "") return m[list[i]];
+    return null;
+  }
+  function inTR(lon, lat) { return lon >= 25 && lon <= 45.5 && lat >= 35 && lat <= 43; }
+  function detect(c) { // ilk noktadan koordinat sistemini bul; yalnızca Türkiye sınırına uyan sonucu kabul et
+    var x = c[0], y = c[1];
+    if (inTR(x, y)) return { name: "WGS84", fn: function (a) { return [a[0], a[1]]; } };
+    if (inTR(y, x)) return { name: "enlem/boylam yer değiştirmişti, düzeltildi", fn: function (a) { return [a[1], a[0]]; } };
+    if (Math.abs(x) > 180) {
+      var R = 6378137, d = 180 / Math.PI, m = function (a) { return [a[0] / R * d, (2 * Math.atan(Math.exp(a[1] / R)) - Math.PI / 2) * d]; }, t = m(c);
+      if (inTR(t[0], t[1])) return { name: "EPSG:3857 → WGS84 dönüştürüldü", fn: m };
+    }
+    return null;
+  }
+  function convGeom(g, fn) {
+    var cv = function (r) { return r.map(fn); };
+    return g.type === "Polygon" ? { type: "Polygon", coordinates: g.coordinates.map(cv) } : { type: "MultiPolygon", coordinates: g.coordinates.map(function (pg) { return pg.map(cv); }) };
+  }
+  /* helpers:end */
   $("#geoFile").addEventListener("change", function (e) {
     var f = e.target.files[0]; if (!f) return;
     var rd = new FileReader();
     rd.onload = function () {
       try {
+        if (!window.PlatformApp) throw new Error("app.js güncel değil; sayfayı yenileyip tekrar deneyin");
         var j = JSON.parse(rd.result), ft = j.type === "FeatureCollection" ? j.features[0] : j.type === "Feature" ? j : { type: "Feature", properties: {}, geometry: j };
         var g = ft && ft.geometry; if (!g || (g.type !== "Polygon" && g.type !== "MultiPolygon")) throw new Error("Polygon geometrisi bulunamadı");
-        var ring = g.type === "Polygon" ? g.coordinates[0] : g.coordinates[0][0], p = ft.properties || {};
+        var first = g.type === "Polygon" ? g.coordinates[0][0] : g.coordinates[0][0][0];
+        var d = detect(first); if (!d) throw new Error("koordinat sistemi anlaşılamadı (ilk nokta: " + first[0] + ", " + first[1] + "); WGS84 (EPSG:4326) GeoJSON gerekli");
+        var geom = convGeom(g, d.fn), ring = geom.type === "Polygon" ? geom.coordinates[0] : geom.coordinates[0][0], p = ft.properties || {};
         var xs = ring.map(function (a) { return a[0]; }), ys = ring.map(function (a) { return a[1]; });
-        var ada = +p.adaNo || +p.ada || 0, parsel = +p.parselNo || +p.parsel || 0;
-        var np = { id: ada + "/" + parsel, il: p.ilAd || "—", ilce: p.ilceAd || "—", mahalle: p.mahalleAd || "—", ada: ada, parsel: parsel,
-          alan: Math.round(num(p.alan) || ringArea(ring)), taks: 0, kaks: 0, kat: 1, egim: "Veri yok", cephe: "Veri yok", fay: "Veri yok",
+        var aGeo = Math.round(ringArea(ring)), aProp = num(pick(p, KEYS.alan));
+        var v = function (k) { var x = pick(p, KEYS[k]); return x == null ? null : String(x); };
+        var np = { yuklenen: true, il: v("il") || "—", ilce: v("ilce") || "—", mahalle: v("mahalle") || "—", ada: v("ada") || "—", parsel: v("parsel") || "—",
+          alan: Math.round(aProp || aGeo), taks: null, kaks: null, kat: null, egim: "Veri yok", cephe: "Veri yok", fay: "Veri yok",
           imar: "İmar bilgisi bulunamadı – belediyeden teyit edilmeli",
           merkez: [(Math.min.apply(null, ys) + Math.max.apply(null, ys)) / 2, (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2],
-          geo: { type: "Feature", properties: p, geometry: g } };
-        D.parcels = D.parcels.filter(function (x) { return !(x.ada === ada && x.parsel === parsel); });
-        D.parcels.unshift(np); D.oneriler.unshift(ada + " ada " + parsel + " parsel");
-        $("#q").value = ada + " ada " + parsel + " parsel"; $("#searchForm").requestSubmit();
-        status(ada + "/" + parsel + " yüklendi. İmar katsayıları dosyada olmadığı için 0 görünür; hesaplayıcıya elle girin.");
+          geo: { type: "Feature", properties: p, geometry: geom } };
+        D.parcels = D.parcels.filter(function (x) { return !x.yuklenen; }); D.parcels.unshift(np);
+        if (v("ada") && v("parsel")) D.oneriler.unshift(np.ada + " ada " + np.parsel + " parsel");
+        window.PlatformApp.select(np);
+        var miss = ["ada", "parsel", "il", "ilce", "mahalle"].filter(function (k) { return !v(k); });
+        status("Yüklendi · koordinat: " + d.name + " · alan: " + (aProp ? "dosyadan" : "geometriden hesaplandı") +
+          (aProp && Math.abs(aProp - aGeo) / aGeo > 0.15 ? " (geometri ≈ " + aGeo + " m², fark var)" : "") + " · TAKS/KAKS dosyada yok, elle girin" +
+          (miss.length ? " · Dosyada bulunamayan: " + miss.join(", ") + " · Dosyadaki alanlar: " + Object.keys(p).slice(0, 12).join(", ") : ""));
       } catch (err) { status("GeoJSON okunamadı: " + err.message); }
       e.target.value = "";
     };

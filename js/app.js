@@ -67,7 +67,7 @@
 
   function renderFacts() {
     var f = [["Ada/Parsel", cur.ada + "/" + cur.parsel], ["Konum", cur.mahalle + ", " + cur.ilce], ["Alan", fmt(cur.alan) + " m²"], ["İmar", cur.imar],
-      ["TAKS / KAKS", cur.taks + " / " + cur.kaks], ["Kat adedi", cur.kat], ["Eğim", "%" + cur.egim], ["Yol cephesi", cur.cephe], ["Fay riski", cur.fay]];
+      ["TAKS / KAKS", cur.taks && cur.kaks ? cur.taks + " / " + cur.kaks : "Veri yok"], ["Kat adedi", cur.kat || "Veri yok"], ["Eğim", typeof cur.egim === "number" ? "%" + cur.egim : cur.egim], ["Yol cephesi", cur.cephe], ["Fay riski", cur.fay]];
     $("#facts").innerHTML = f.map(function (x) { return "<div><dt>" + x[0] + "</dt><dd>" + x[1] + "</dd></div>"; }).join("");
   }
 
@@ -79,6 +79,7 @@
   /* İnşaat alanı */
   function calc() {
     var a = +$("#cAlan").value, t = +$("#cTaks").value, k = +$("#cKaks").value, n = Math.max(1, +$("#cKat").value);
+    if (!t || !k) { $("#calcOut").textContent = "TAKS/KAKS girilmediği için inşaat alanı hesaplanamadı."; return; }
     var taban = a * t, emsal = a * k, kat = taban * n, toplam = Math.min(emsal, kat);
     $("#calcOut").innerHTML = "Taban alanı: <b>" + fmt(taban) + " m²</b><br>Emsal alanı (KAKS): " + fmt(emsal) + " m²<br>Kat sınırı (taban × kat): " + fmt(kat) +
       " m²<br>Yaklaşık azami inşaat alanı: <b>" + fmt(toplam) + " m²</b><br><small>Bodrum, çekme ve yönetmelik muafiyetleri hariç, yaklaşık değerdir.</small>";
@@ -167,5 +168,6 @@
     } else say("Bu sorgu için mock veri setinde kayıt yok: Yetersiz veri. Şunu deneyin: 1234 ada 5 parsel, Kızılarık veya Konyaaltı.");
   });
 
+  window.PlatformApp = { select: select };
   select(cur); cmpMove(); brand();
 })();
