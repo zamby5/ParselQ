@@ -8,7 +8,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#14305A">
 <meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="css/style.css">
 </head>
@@ -45,9 +47,9 @@
     <ul id="sugg" role="listbox" hidden></ul>
   </form>
   <div class="stats" aria-label="Platform sayaçları">
-    <div><b data-count="128">0</b><small>Aktif ihale</small></div>
-    <div><b data-count="3">0</b><small>Örnek parsel</small></div>
-    <div><b data-count="99">0</b><small>Emsal kaydı</small></div>
+    <div><b data-count="128">128</b><small>Aktif ihale</small></div>
+    <div><b data-count="3">3</b><small>Örnek parsel</small></div>
+    <div><b data-count="99">99</b><small>Emsal kaydı</small></div>
   </div>
 </section>
 
@@ -55,11 +57,11 @@
   <h2>İnteraktif Harita & 3B Arazi</h2>
   <div class="card">
     <div class="tabs" role="tablist" aria-label="Katmanlar" id="layerTabs">
-      <button role="tab" aria-selected="true" data-layer="parsel">Parsel</button>
-      <button role="tab" aria-selected="false" data-layer="imar">İmar Planı</button>
-      <button role="tab" aria-selected="false" data-layer="arazi">3B Arazi/Eğim</button>
-      <button role="tab" aria-selected="false" data-layer="yol">Yol Cephesi</button>
-      <button role="tab" aria-selected="false" data-layer="fay">Deprem/Fay</button>
+      <button role="tab" aria-controls="map" aria-selected="true" data-layer="parsel">Parsel</button>
+      <button role="tab" aria-controls="map" aria-selected="false" data-layer="imar">İmar Planı</button>
+      <button role="tab" aria-controls="map" aria-selected="false" data-layer="arazi">3B Arazi/Eğim</button>
+      <button role="tab" aria-controls="map" aria-selected="false" data-layer="yol">Yol Cephesi</button>
+      <button role="tab" aria-controls="map" aria-selected="false" data-layer="fay">Deprem/Fay</button>
     </div>
     <div class="map" id="map" role="img" aria-label="Parsel haritası önizlemesi"><svg id="mapSvg" viewBox="0 0 400 260" preserveAspectRatio="xMidYMid slice"></svg></div>
     <p class="muted" id="mapNote">Harita katmanları sekmelerle senkron çalışır. TKGM Parsel Sorgu'dan indirdiğiniz GeoJSON dosyasını yükleyerek gerçek parseli haritaya ve analiz kartlarına aktarabilirsiniz.</p>
@@ -78,12 +80,13 @@
     <div class="card">
       <h3>Uydu / İmar Planı Karşılaştırma</h3>
       <div class="cmp" id="cmp">
-        <div class="cmp-a" aria-hidden="true"><svg viewBox="0 0 400 260" preserveAspectRatio="none"><polygon id="cmpPolyA" class="poly"/></svg><span>İmar Planı</span></div>
-        <div class="cmp-b" id="cmpB" aria-hidden="true"><svg viewBox="0 0 400 260" preserveAspectRatio="none"><polygon id="cmpPolyB" class="poly"/></svg><span>Uydu</span></div>
+        <div class="cmp-a" aria-hidden="true"><svg viewBox="0 0 400 260" preserveAspectRatio="none"><polygon id="cmpPolyA" class="poly"/></svg><span>İmar Planı (şematik)</span></div>
+        <div class="cmp-b" id="cmpB" aria-hidden="true"><svg viewBox="0 0 400 260" preserveAspectRatio="none"><polygon id="cmpPolyB" class="poly"/></svg><span>Uydu (şematik)</span></div>
         <div class="cmp-line" id="cmpLine"></div>
       </div>
       <label class="sr" for="cmpRange">Uydu ve imar planı karşılaştırma sürgüsü</label>
       <input type="range" id="cmpRange" min="0" max="100" value="50">
+      <p class="muted">Şematik önizleme: gerçek uydu görüntüsü ve parsel sınırı Harita bölümündedir.</p>
     </div>
     <div class="card">
       <h3>Yaklaşık İnşaat Alanı</h3>
@@ -101,10 +104,11 @@
 <section id="drone" class="sec">
   <h2>Sanal Drone & 360° Tanıtım Stüdyosu</h2>
   <div class="grid3" id="formats">
-    <figure class="prev r916"><div class="frame"><span class="logo">LOGO</span><i>▶</i></div><figcaption>Dikey 9:16 · Reels/Story</figcaption></figure>
-    <figure class="prev r11"><div class="frame"><span class="logo">LOGO</span><i>▶</i></div><figcaption>Kare 1:1 · Gönderi</figcaption></figure>
-    <figure class="prev r169"><div class="frame"><span class="logo">LOGO</span><i>▶</i></div><figcaption>Yatay 16:9 · YouTube/Web</figcaption></figure>
+    <figure class="prev r916"><div class="frame"><span class="logo">LOGO</span><svg class="fly" viewBox="0 0 400 260" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><polygon class="poly"/></svg><button type="button" class="play" aria-pressed="false" aria-label="Önizlemeyi oynat">▶</button></div><figcaption>Dikey 9:16 · Reels/Story</figcaption></figure>
+    <figure class="prev r11"><div class="frame"><span class="logo">LOGO</span><svg class="fly" viewBox="0 0 400 260" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><polygon class="poly"/></svg><button type="button" class="play" aria-pressed="false" aria-label="Önizlemeyi oynat">▶</button></div><figcaption>Kare 1:1 · Gönderi</figcaption></figure>
+    <figure class="prev r169"><div class="frame"><span class="logo">LOGO</span><svg class="fly" viewBox="0 0 400 260" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><polygon class="poly"/></svg><button type="button" class="play" aria-pressed="false" aria-label="Önizlemeyi oynat">▶</button></div><figcaption>Yatay 16:9 · YouTube/Web</figcaption></figure>
   </div>
+  <p class="muted">Önizleme şematik bir kamera hareketidir; gerçek video üretimi/kaydı ayrı Drone Parsel Sim uygulamasındadır.</p>
   <div class="card form brand">
     <label>Danışman / Ofis<input id="bName" type="text" value="Ofis Adı"></label>
     <label>Telefon<input id="bPhone" type="text" value="0 (5xx) xxx xx xx"></label>
@@ -118,17 +122,19 @@
   <div class="card">
     <label class="inline">İlçe <select id="emsalSel"></select></label>
     <div id="emsalOut" aria-live="polite"></div>
+    <p class="muted">Emsal bantları kurgusal örnek veri setidir.</p>
   </div>
 </section>
 
 <section id="ihale" class="sec">
   <h2>İhale Takip Panosu</h2>
+  <p class="muted">Sayılar kurgusal örnek veridir.</p>
   <div class="grid3" id="ihaleGrid"></div>
 </section>
 </main>
 
 <footer class="foot">
-  <p><b>Yasal Uyarı:</b> Harita, imar ve fiyat verileri kamu/açık kaynaklardan derlenen bilgilendirme amaçlı verilerdir; resmî belge yerine geçmez. Sanal drone ve 360° görünümler bilgisayar üretimi canlandırmadır. Karar öncesi ilgili kurumlardan güncel bilgi alınmalıdır.</p>
+  <p><b>Yasal Uyarı:</b> Bu sürümdeki parsel, emsal ve ihale verileri yalnızca arayüzü göstermek için hazırlanmış kurgusal örnek veridir. Yüklenen TKGM GeoJSON dosyası geometri ve alan sağlar; imar katsayıları dosyada yoktur. Harita, imar ve fiyat bilgileri bilgilendirme amaçlıdır; resmî belge yerine geçmez. Sanal drone ve 360° görünümler bilgisayar üretimi canlandırmadır. Karar öncesi ilgili kurumlardan güncel bilgi alınmalıdır.</p>
 </footer>
 
 <nav class="bottom" aria-label="Alt menü">
@@ -144,6 +150,7 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="data/mock-parcels.js"></script>
+<script src="js/i18n.js"></script>
 <script src="js/app.js"></script>
 <script src="js/live.js"></script>
 <script src="js/pwa.js"></script>
