@@ -70,3 +70,11 @@ input[type=text],input[type=number],select{padding:10px;border:1px solid var(--l
 /* Canlı harita (Leaflet) */
 .map{position:relative;isolation:isolate}.leaflet-host{position:absolute;inset:0}
 .maptools{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-top:10px}.maptools .inline{flex:1;min-width:200px}
+
+.notes{margin-top:10px;padding:10px;border-radius:10px;background:var(--bg);border-left:4px solid #F08A3C}.notes p{margin:4px 0 0;white-space:pre-line;overflow-wrap:anywhere}
+.manual{margin-top:12px;border:1px solid var(--line);border-radius:12px;padding:10px 12px}.manual summary{cursor:pointer;font-weight:700}
+.mform{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.mform label{display:grid;gap:4px;font-size:.8rem;color:var(--muted);min-width:0}
+.mform input,.mform textarea{font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:inherit;width:100%;min-width:0;box-sizing:border-box}
+.mform .wide{grid-column:1/-1}.mform .row{display:flex;gap:8px;flex-wrap:wrap}.mform .btn.ghost{background:transparent;color:inherit;border:1px solid var(--line)}
+.mform .msg-err{color:#b91c1c}
+@media(min-width:760px){.mform{grid-template-columns:repeat(4,1fr)}}
