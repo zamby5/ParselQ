@@ -1,5 +1,5 @@
 /* Service Worker: uygulama kabuğu önbelleği. Dosyaları değiştirince VERSION'u artırın. */
-const VERSION = "v2";
+const VERSION = "v3";
 const CACHE = "parsel-platform-" + VERSION;
 const SHELL = ["./", "index.html", "css/style.css", "js/app.js", "js/live.js", "js/pwa.js", "js/i18n.js", "data/mock-parcels.js", "manifest.webmanifest",
   "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png",
