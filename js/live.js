@@ -83,8 +83,8 @@
         D.parcels = D.parcels.filter(function (x) { return !(x.ada === ada && x.parsel === parsel); });
         D.oneriler = D.oneriler.filter(function (s) { return s !== label; });
         D.parcels.unshift(np); D.oneriler.unshift(label);
-        $("#q").value = label; $("#searchForm").requestSubmit();
-        status(ada + "/" + parsel + " yüklendi. İmar katsayıları dosyada olmadığı için boş bırakıldı; hesaplayıcıya elle girin." +
+        $("#q").value = label; $("#searchForm").requestSubmit(); var mf = $("#manual"); if (mf) mf.open = true;
+        status(ada + "/" + parsel + " yüklendi. Ada/parsel, imar ve plan bilgisi dosyada yoksa aşağıdaki ‘elle gir’ formundan ekleyebilirsiniz." +
           (feats.length > 1 ? " Dosyada " + feats.length + " kayıt var, yalnızca ilki yüklendi." : ""));
       } catch (err) { status("GeoJSON okunamadı: " + err.message); }
       input.value = "";
@@ -108,13 +108,14 @@
   });
   var form = $("#chatForm"), input = $("#chatIn"), msgs = $("#msgs"), hist = [], bypass = false;
   function add(t, u) { var d = document.createElement("div"); d.className = "m" + (u ? " u" : ""); d.textContent = t; msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight; return d; }
-  function src(p) { return p.kaynak === "ornek" ? "KURGUSAL ÖRNEK" : "TKGM yüklemesi"; }
+  function src(p) { return p.elle ? "KULLANICI GİRİŞİ" : p.kaynak === "ornek" ? "KURGUSAL ÖRNEK" : "TKGM yüklemesi"; }
   function context() {
     var sel = Array.prototype.map.call(document.querySelectorAll("#facts div"), function (d) { return d.children[0].textContent + ": " + d.children[1].textContent; }).join("; ");
     var all = D.parcels.map(function (p) {
       var im = p.taks != null && p.kaks != null && p.kat != null ? "TAKS " + p.taks + ", KAKS " + p.kaks + ", " + p.kat + " kat" : "imar katsayıları: veri yok";
-      return p.ada + "/" + p.parsel + " " + p.mahalle + "/" + p.ilce + ", " + p.alan + " m², " + p.imar + ", " + im + " [" + src(p) + "]";
+      return p.ada + "/" + p.parsel + " " + p.mahalle + "/" + p.ilce + ", " + p.alan + " m², " + p.imar + ", " + im + (p.nitelik ? ", nitelik: " + p.nitelik : "") + (p.cekme ? ", çekme: " + p.cekme : "") + (p.notlar ? ", plan notları: " + p.notlar : "") + " [" + src(p) + "]";
     }).join("\n");
+    var pn = $("#planNotes"); if (pn && !pn.hidden) sel += "; Plan notları: " + pn.querySelector("p").textContent;
     return "Seçili parsel: " + sel + "\nBilinen parseller:\n" + all + "\nPiyasa emsal (TL/m²) [KURGUSAL ÖRNEK]: " + JSON.stringify(D.emsal) + "\nAktif ihale sayıları [KURGUSAL ÖRNEK]: " + JSON.stringify(D.ihale);
   }
   var SYS = "Sen Ask·Q gayrimenkul asistanısın. Yalnızca BAĞLAM ve (varsa) WEB SONUÇLARI'ndaki verilere dayan; veri yoksa 'Yetersiz veri' de, tahmin üretme. [KURGUSAL ÖRNEK] etiketli verileri gerçekmiş gibi sunma, yanıtında örnek veri olduğunu belirt. 'Değerleme' ve 'Ekspertiz' kelimelerini asla kullanma; 'Piyasa Emsal Analizi' veya 'Fiyat Analizi' de. Yanıtın bilgilendirme amaçlıdır, resmî belge yerine geçmez. Kısa ve net Türkçe yaz.";

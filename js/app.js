@@ -10,7 +10,8 @@
     return String(s).toLocaleLowerCase("tr").replace(/ı/g, "i").replace(/ş/g, "s").replace(/ğ/g, "g").replace(/ü/g, "u").replace(/ö/g, "o").replace(/ç/g, "c").replace(/\s+/g, " ").trim();
   };
   var emsalKey = function (v) { var f = fold(v); return Object.keys(D.emsal).filter(function (k) { return fold(k) === f; })[0] || null; };
-  window.PlatformUtil = { fold: fold, esc: esc };
+  var srcLabel = function (p) { return p.elle ? "KULLANICI GİRİŞİ" : p.kaynak === "ornek" ? "KURGUSAL ÖRNEK" : "TKGM yüklemesi"; };
+  window.PlatformUtil = { fold: fold, esc: esc, src: srcLabel };
 
   /* Tema */
   var root = document.documentElement, themeSel = $("#themeSel");
@@ -105,7 +106,13 @@
     var tk = cur.taks == null || cur.kaks == null ? NA : cur.taks + " / " + cur.kaks;
     var f = [["Ada/Parsel", cur.ada + "/" + cur.parsel], ["Konum", cur.mahalle + ", " + cur.ilce], ["Alan", fmt(cur.alan) + " m²"], ["İmar", cur.imar],
       ["TAKS / KAKS", tk], ["Kat adedi", cur.kat == null ? NA : cur.kat], ["Eğim", typeof cur.egim === "number" ? "%" + cur.egim : cur.egim], ["Yol cephesi", cur.cephe], ["Fay riski", cur.fay]];
-    if (cur.kaynak === "ornek") f.push(["Veri kaynağı", "Kurgusal örnek veri"]);
+    if (cur.pafta) f.splice(3, 0, ["Pafta", cur.pafta]);
+    if (cur.nitelik) f.splice(3, 0, ["Nitelik", cur.nitelik]);
+    if (cur.hmax != null) f.push(["Hmax", cur.hmax + " m"]);
+    if (cur.cekme) f.push(["Çekme mesafeleri", cur.cekme]);
+    if (cur.elle) f.push(["Veri kaynağı", "Kullanıcı girişi" + (cur.kaynak === "tkgm" ? " + TKGM geometrisi" : cur.kaynak === "ornek" ? " (örnek parsel üzerinde)" : "")]);
+    else if (cur.kaynak === "ornek") f.push(["Veri kaynağı", "Kurgusal örnek veri"]);
+    var pn = $("#planNotes"); pn.hidden = !cur.notlar; pn.querySelector("p").textContent = cur.notlar || "";
     $("#facts").innerHTML = f.map(function (x) { return "<div><dt>" + esc(x[0]) + "</dt><dd>" + esc(x[1]) + "</dd></div>"; }).join("");
   }
 
@@ -159,16 +166,58 @@
 
   $("#ihaleGrid").innerHTML = Object.keys(D.ihale).map(function (k) { return '<div class="card tile"><b>' + D.ihale[k] + "</b>" + esc(k) + " aktif ihale</div>"; }).join("");
 
+  /* Elle parsel / çap bilgisi ve plan notu girişi */
+  var MF = ["il", "ilce", "mahalle", "ada", "parsel", "pafta", "alan", "nitelik", "imar", "taks", "kaks", "kat", "hmax", "egim", "cephe", "cekme", "notlar"];
+  var IMAR_YOK = "İmar bilgisi bulunamadı – belediyeden teyit edilmeli";
+  var mEl = function (k) { return document.querySelector('#manualForm [data-f="' + k + '"]'); };
+  function dec(v) { var n = parseFloat(String(v).trim().replace(",", ".")); return isNaN(n) ? null : n; }
+  function area(v) { var s = String(v).trim(); if (s.indexOf(",") > -1) s = s.replace(/\./g, "").replace(",", "."); else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ""); var n = parseFloat(s); return isNaN(n) ? null : n; }
+  function fillManual() {
+    MF.forEach(function (k) {
+      var v = cur[k], e = mEl(k); if (!e) return;
+      e.value = v == null || v === 0 || v === "—" || v === "Veri yok" || v === IMAR_YOK ? "" : v;
+    });
+  }
+  function applyManual() {
+    var msg = $("#manualMsg"), g = function (k) { return mEl(k).value.trim(); };
+    var err = function (t) { msg.textContent = t; msg.classList.add("msg-err"); return false; };
+    msg.classList.remove("msg-err");
+    var ada = g("ada") === "" ? 0 : area(g("ada")), parsel = g("parsel") === "" ? 0 : area(g("parsel"));
+    if (ada == null || parsel == null || ada < 0 || parsel < 0 || ada % 1 || parsel % 1) return err("Ada ve parsel 0 veya pozitif tam sayı olmalıdır.");
+    var alan = g("alan") === "" ? cur.alan : area(g("alan"));
+    if (alan == null || !(alan > 0)) return err("Alan (m²) 0'dan büyük bir sayı olmalıdır.");
+    var taks = g("taks") === "" ? null : dec(g("taks")), kaks = g("kaks") === "" ? null : dec(g("kaks")), kat = g("kat") === "" ? null : dec(g("kat")),
+        hmax = g("hmax") === "" ? null : dec(g("hmax")), egim = g("egim") === "" ? null : dec(g("egim"));
+    if (g("taks") !== "" && (taks == null || taks <= 0 || taks > 1)) return err("TAKS 0 ile 1 arasında olmalıdır (örn. 0,30).");
+    if (g("kaks") !== "" && (kaks == null || kaks <= 0 || kaks > 10)) return err("KAKS 0 ile 10 arasında pozitif bir sayı olmalıdır (örn. 1,20).");
+    if (g("kat") !== "" && (kat == null || kat < 1 || kat > 100 || kat % 1)) return err("Kat adedi 1 ile 100 arasında tam sayı olmalıdır.");
+    if (g("hmax") !== "" && (hmax == null || hmax <= 0 || hmax > 500)) return err("Hmax (m) pozitif bir sayı olmalıdır.");
+    if (g("egim") !== "" && (egim == null || egim < 0 || egim > 100)) return err("Eğim 0 ile 100 arasında olmalıdır.");
+    var ilce = g("ilce") || "—";
+    cur.il = g("il") || "—"; cur.ilce = emsalKey(ilce) || ilce; cur.mahalle = g("mahalle") || "—"; cur.ada = ada; cur.parsel = parsel; cur.id = ada + "/" + parsel;
+    cur.pafta = g("pafta"); cur.nitelik = g("nitelik"); cur.alan = Math.round(alan * 100) / 100; cur.imar = g("imar") || IMAR_YOK;
+    cur.taks = taks; cur.kaks = kaks; cur.kat = kat; cur.hmax = hmax; cur.egim = egim == null ? "Veri yok" : egim; cur.cephe = g("cephe") || "Veri yok"; cur.cekme = g("cekme");
+    cur.notlar = mEl("notlar").value.trim(); cur.elle = true;
+    if (ada && parsel) { var lb = ada + " ada " + parsel + " parsel"; if (D.oneriler.indexOf(lb) < 0) D.oneriler.unshift(lb); }
+    select(cur, true);
+    msg.textContent = "Bilgiler uygulandı. Kartlar, hesaplayıcı, emsal ve asistan bu bilgileri kullanıyor.";
+    return true;
+  }
+  $("#manualForm").addEventListener("submit", function (e) { e.preventDefault(); applyManual(); });
+  $("#manualReset").addEventListener("click", function () { fillManual(); var m = $("#manualMsg"); m.classList.remove("msg-err"); m.textContent = "Form mevcut değerlere döndürüldü."; });
+
   /* Parsel seçimi */
   function val(v) { return v == null ? "" : v; }
-  function select(p) {
-    cur = p; drawMap(); renderFacts();
+  function select(p, noMap) {
+    cur = p; if (!noMap) drawMap(); renderFacts(); fillManual();
     $("#cAlan").value = val(p.alan); $("#cTaks").value = val(p.taks); $("#cKaks").value = val(p.kaks); $("#cKat").value = val(p.kat);
-    var P = pts(p, 400, 260, 70);
-    $("#cmpPolyA").setAttribute("points", P); $("#cmpPolyB").setAttribute("points", P);
-    document.querySelectorAll(".fly polygon").forEach(function (g) { g.setAttribute("points", P); });
+    if (!noMap) {
+      var P = pts(p, 400, 260, 70);
+      $("#cmpPolyA").setAttribute("points", P); $("#cmpPolyB").setAttribute("points", P);
+      document.querySelectorAll(".fly polygon").forEach(function (g) { g.setAttribute("points", P); });
+    }
     es.value = p.ilce; calc(); emsal();
-    if (window.PlatformMap && window.PlatformMap.onParcel) window.PlatformMap.onParcel(p.geo);
+    if (!noMap && window.PlatformMap && window.PlatformMap.onParcel) window.PlatformMap.onParcel(p.geo);
   }
   function find(q) {
     q = fold(q); if (!q) return null;
@@ -222,7 +271,7 @@
       say("📍 " + p.mahalle + ", " + p.ilce + " · " + p.ada + "/" + p.parsel + "\nAlan: " + fmt(p.alan) + " m²\nİmar: " + p.imar +
         "\nTAKS " + (p.taks == null ? NA : p.taks) + " · KAKS " + (p.kaks == null ? NA : p.kaks) + " · " + (p.kat == null ? NA : p.kat + " kat") +
         "\nYaklaşık azami inşaat: " + ins + "\nPiyasa emsal: " + (em ? fmt(em.min) + "–" + fmt(em.max) + " TL/m² (ort. " + fmt(em.ort) + ")" : "Yetersiz veri") +
-        (p.kaynak === "ornek" ? "\n⚠️ Bu parsel kurgusal örnek veridir." : "") + "\nBilgilendirme amaçlıdır, resmî belge yerine geçmez.");
+        (p.notlar ? "\nPlan notları: " + p.notlar : "") + (p.elle ? "\nℹ️ Bilgiler kullanıcı girişidir." : p.kaynak === "ornek" ? "\n⚠️ Bu parsel kurgusal örnek veridir." : "") + "\nBilgilendirme amaçlıdır, resmî belge yerine geçmez.");
     } else if (k) {
       var z = D.emsal[k];
       say(k + " emsal bandı: " + fmt(z.min) + "–" + fmt(z.max) + " TL/m², ortalama " + fmt(z.ort) + " (" + z.adet + " kayıt, örnek veri).");
