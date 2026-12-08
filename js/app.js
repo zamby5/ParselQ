@@ -1,7 +1,28 @@
 (function () {
   "use strict";
-  var D = window.MOCK, $ = function (s) { return document.querySelector(s); };
-  var cur = D.parcels[0];
+  var D = window.DATA, $ = function (s) { return document.querySelector(s); };
+  var EMPTY = { kaynak: "bos", id: "—", il: "—", ilce: "—", mahalle: "—", ada: 0, parsel: 0, alan: 0, taks: null, kaks: null, kat: null, egim: "Veri yok", cephe: "Veri yok", fay: "Veri yok",
+    imar: "İmar bilgisi bulunamadı – belediyeden teyit edilmeli", geo: null };
+  var KEY = "parselplatform.v1";
+  /* Veri yalnızca kullanıcıdan gelir (GeoJSON yükleme / elle giriş) ve bu tarayıcıda saklanır */
+  D.parcels = []; D.emsal = {}; D.oneriler = [];
+  try {
+    var saved = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (saved && Array.isArray(saved.parcels)) D.parcels = saved.parcels.filter(function (p) { return p && typeof p === "object" && typeof p.alan === "number"; }).slice(0, 30)
+      .map(function (p) { p.geo = p.geo && p.geo.geometry ? p.geo : null; return p; });
+    if (saved && saved.emsal && typeof saved.emsal === "object") Object.keys(saved.emsal).forEach(function (k) {
+      var e = saved.emsal[k]; if (e && e.min > 0 && e.ort > 0 && e.max > 0 && e.adet >= 1) D.emsal[k] = { min: +e.min, ort: +e.ort, max: +e.max, adet: +e.adet, kaynak: String(e.kaynak || "").slice(0, 200) };
+    });
+  } catch (e) {}
+  D.oneriler = D.parcels.filter(function (p) { return p.ada && p.parsel; }).map(function (p) { return p.ada + " ada " + p.parsel + " parsel"; });
+  var cur = D.parcels[0] || EMPTY;
+  function save() { try { localStorage.setItem(KEY, JSON.stringify({ parcels: D.parcels.slice(0, 30), emsal: D.emsal })); return true; } catch (e) { return false; } }
+  function stats() {
+    var k = Object.keys(D.emsal), v = [D.parcels.length, k.length, k.reduce(function (s, x) { return s + (D.emsal[x].adet || 0); }, 0)];
+    ["#stParsel", "#stIlce", "#stEmsal"].forEach(function (id, i) { var el = $(id); el.dataset.count = v[i]; el.textContent = v[i]; });
+  }
+  window.PlatformStore = { save: save, stats: stats };
+  window.PlatformHooks = window.PlatformHooks || {};
   var fmt = function (n) { return Math.round(n).toLocaleString("tr-TR"); };
   var NA = "Veri yok";
   var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
@@ -10,7 +31,7 @@
     return String(s).toLocaleLowerCase("tr").replace(/ı/g, "i").replace(/ş/g, "s").replace(/ğ/g, "g").replace(/ü/g, "u").replace(/ö/g, "o").replace(/ç/g, "c").replace(/\s+/g, " ").trim();
   };
   var emsalKey = function (v) { var f = fold(v); return Object.keys(D.emsal).filter(function (k) { return fold(k) === f; })[0] || null; };
-  var srcLabel = function (p) { return p.elle ? "KULLANICI GİRİŞİ" : p.kaynak === "ornek" ? "KURGUSAL ÖRNEK" : "TKGM yüklemesi"; };
+  var srcLabel = function (p) { return p.elle ? "KULLANICI GİRİŞİ" : "TKGM yüklemesi"; };
   window.PlatformUtil = { fold: fold, esc: esc, src: srcLabel };
 
   /* Tema */
@@ -39,6 +60,7 @@
   dr.addEventListener("click", function (e) { if (e.target === dr || e.target.tagName === "A") dr.close(); });
 
   /* Sayaçlar (reduced-motion / IntersectionObserver yoksa doğrudan son değer) */
+  stats();
   var counters = document.querySelectorAll("[data-count]");
   var still = !("IntersectionObserver" in window) || (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
   if (still) counters.forEach(function (el) { el.textContent = el.dataset.count; });
@@ -56,6 +78,7 @@
   /* Parsel -> SVG noktaları (boylam enlem ile düzeltilir; MultiPolygon'da ilk dış halka) */
   function ringOf(p) { var g = p.geo.geometry; return g.type === "MultiPolygon" ? g.coordinates[0][0] : g.coordinates[0]; }
   function pts(p, w, h, pad) {
+    if (!p.geo) return "";
     var c = ringOf(p);
     var xs = c.map(function (a) { return a[0]; }), ys = c.map(function (a) { return a[1]; });
     var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
@@ -68,28 +91,24 @@
   var layer = "parsel";
   function drawMap() {
     var s = $("#mapSvg"), P = pts(cur, 400, 260, 70), h = "";
-    var bg = { parsel: "#cfe0c8", imar: "#f1e2b8", arazi: "#b9c9a2", yol: "#d9dde4", fay: "#e8d0d0" }[layer];
-    var lbl = { imar: "İmar bölgeleri (şematik örnek)", arazi: "Eğim konturları (şematik)", yol: "Yol (şematik)" }[layer];
-    h += '<rect width="400" height="260" fill="' + bg + '"/>';
-    if (layer === "imar") h += '<rect width="400" height="130" fill="#f08a3c33"/><rect y="130" width="400" height="130" fill="#4d6a9633"/>';
-    if (layer === "arazi") for (var i = 1; i < 7; i++) h += '<ellipse cx="200" cy="140" rx="' + i * 32 + '" ry="' + i * 18 + '" fill="none" stroke="#5b6e47" stroke-width="1.2"/>';
-    if (layer === "yol") h += '<rect x="0" y="215" width="400" height="26" fill="#6b7280"/><line x1="0" y1="228" x2="400" y2="228" stroke="#fff" stroke-dasharray="10 8"/>';
-    if (layer === "fay") h += '<path d="M0 40 L400 210" stroke="#b91c1c" stroke-width="4" stroke-dasharray="12 6"/><text x="10" y="30" fill="#7f1d1d" font-size="12">Fay hattı (şematik örnek)</text>';
-    if (lbl) h += '<text x="10" y="20" fill="#333" font-size="12">' + lbl + "</text>";
-    h += '<polygon class="poly" points="' + P + '"/>';
+    h += '<rect width="400" height="260" fill="' + (layer === "parsel" || layer === "arazi" ? "#dfe5dc" : "#e5e7eb") + '"/>';
+    var msg = cur.kaynak === "bos" ? "Parsel yok: GeoJSON yükleyin veya elle girin" : layer === "imar" || layer === "fay" ? "Bu katman için canlı veri kaynağı bağlı değil" : "";
+    if (msg) h += '<text x="10" y="22" fill="#374151" font-size="13">' + msg + "</text>";
+    if (P) h += '<polygon class="poly" points="' + P + '"/>';
     s.innerHTML = h;
   }
   var tabs = [].slice.call(document.querySelectorAll("#layerTabs button")), note = $("#mapNote");
   var NOTES = {
     parsel: note.textContent,
-    imar: "İmar Planı katmanı için canlı kaynak bağlı değil; şematik örnek önizleme gösteriliyor. Resmî imar durumu için belediyeden teyit edin.",
+    imar: "İmar Planı için canlı kaynak bağlı değil; yalnızca parsel sınırı gösteriliyor. Resmî imar durumu için belediyeden teyit edin.",
     arazi: "Topoğrafya karoları gösteriliyor; eğim değeri parsel kartındaki veridir, 3B model değildir.",
     yol: "Sokak haritası gösteriliyor; yol cephesi bilgisi parsel kartındaki veridir.",
-    fay: "Deprem/fay için canlı kaynak bağlı değil; şematik örnek önizleme gösteriliyor. Resmî bilgi için AFAD/MTA kaynaklarına başvurun."
+    fay: "Deprem/fay için canlı kaynak bağlı değil; yalnızca parsel sınırı gösteriliyor. Resmî bilgi için AFAD/MTA kaynaklarına başvurun."
   };
   function activate(b, focus) {
     tabs.forEach(function (x) { x.setAttribute("aria-selected", x === b); x.tabIndex = x === b ? 0 : -1; });
     layer = b.dataset.layer; drawMap(); note.textContent = NOTES[layer];
+    if (window.PlatformHooks.onLayer) window.PlatformHooks.onLayer(layer);
     if (window.PlatformMap && window.PlatformMap.setMode) window.PlatformMap.setMode(layer);
     if (focus) b.focus();
   }
@@ -103,15 +122,18 @@
   });
 
   function renderFacts() {
+    if (cur.kaynak === "bos") { $("#planNotes").hidden = true; $("#facts").innerHTML = '<div style="grid-column:1/-1"><dt>Durum</dt><dd>Parsel seçilmedi. TKGM GeoJSON yükleyin veya aşağıdan elle girin.</dd></div>'; return; }
     var tk = cur.taks == null || cur.kaks == null ? NA : cur.taks + " / " + cur.kaks;
     var f = [["Ada/Parsel", cur.ada + "/" + cur.parsel], ["Konum", cur.mahalle + ", " + cur.ilce], ["Alan", fmt(cur.alan) + " m²"], ["İmar", cur.imar],
       ["TAKS / KAKS", tk], ["Kat adedi", cur.kat == null ? NA : cur.kat], ["Eğim", typeof cur.egim === "number" ? "%" + cur.egim : cur.egim], ["Yol cephesi", cur.cephe], ["Fay riski", cur.fay]];
     if (cur.pafta) f.splice(3, 0, ["Pafta", cur.pafta]);
     if (cur.nitelik) f.splice(3, 0, ["Nitelik", cur.nitelik]);
+    if (cur.mevkii) f.push(["Mevkii", cur.mevkii]);
+    if (cur.kot != null) f.push(["Kot (yaklaşık)", cur.kot + " m"]);
     if (cur.hmax != null) f.push(["Hmax", cur.hmax + " m"]);
     if (cur.cekme) f.push(["Çekme mesafeleri", cur.cekme]);
-    if (cur.elle) f.push(["Veri kaynağı", "Kullanıcı girişi" + (cur.kaynak === "tkgm" ? " + TKGM geometrisi" : cur.kaynak === "ornek" ? " (örnek parsel üzerinde)" : "")]);
-    else if (cur.kaynak === "ornek") f.push(["Veri kaynağı", "Kurgusal örnek veri"]);
+    if (cur.elle) f.push(["Veri kaynağı", "Kullanıcı girişi" + (cur.kaynak === "tkgm" ? " + TKGM geometrisi" : "")]);
+    if (cur.kaynaklar && cur.kaynaklar.length) f.push(["Veri kaynakları", cur.kaynaklar.join("; ")]);
     var pn = $("#planNotes"); pn.hidden = !cur.notlar; pn.querySelector("p").textContent = cur.notlar || "";
     $("#facts").innerHTML = f.map(function (x) { return "<div><dt>" + esc(x[0]) + "</dt><dd>" + esc(x[1]) + "</dd></div>"; }).join("");
   }
@@ -150,21 +172,45 @@
     });
   });
 
-  /* Piyasa emsal */
+  /* Piyasa emsal (yalnızca kullanıcının girdiği kayıtlar) */
   var es = $("#emsalSel");
-  es.innerHTML = Object.keys(D.emsal).concat(["Aksu"]).map(function (k) { return "<option>" + esc(k) + "</option>"; }).join("");
+  function emsalOpts() {
+    var k = Object.keys(D.emsal), keep = es.value;
+    es.innerHTML = k.length ? k.map(function (x) { return "<option>" + esc(x) + "</option>"; }).join("") : '<option value="">Emsal verisi yok</option>';
+    if (D.emsal[keep]) es.value = keep;
+  }
   function emsal() {
-    var e = D.emsal[es.value], o = $("#emsalOut");
-    if (!e || e.adet < 5) { o.innerHTML = '<p class="warn">Yetersiz veri: bu bölge için güvenilir emsal kaydı bulunmuyor.</p>'; return; }
+    var o = $("#emsalOut");
+    if (!Object.keys(D.emsal).length) { o.innerHTML = '<p class="warn">Emsal verisi girilmedi. Aşağıdan kendi emsal kayıtlarınızı ekleyin.</p>'; return; }
+    var e = D.emsal[es.value];
+    if (!e || e.adet < 5) { o.innerHTML = '<p class="warn">Yetersiz veri: bu ilçe için en az 5 emsal kaydı gerekir.</p>'; return; }
     var pos = e.max > e.min ? ((e.ort - e.min) / (e.max - e.min) * 100).toFixed(0) : 50;
-    var tot = es.value === cur.ilce && cur.alan > 0
+    var tot = cur.kaynak === "bos" ? "" : es.value === cur.ilce && cur.alan > 0
       ? "Seçili parsel (" + fmt(cur.alan) + " m², " + esc(cur.ilce) + ") için ilçe ortalaması üzerinden yaklaşık " + fmt(cur.alan * e.ort) + " TL (arsa m² fiyatı varsayımıyla). Parsele özgü bir fiyat analizi değildir."
       : "Bantlar ilçe geneli verisidir; seçili parsel bu ilçede olmadığı için parsel toplamı gösterilmedi.";
-    o.innerHTML = '<div class="bar"><i style="left:' + pos + '%"></i></div><p>Alt: <b>' + fmt(e.min) + '</b> · Ortalama: <b>' + fmt(e.ort) + '</b> · Üst: <b>' + fmt(e.max) + '</b> TL/m² (' + e.adet + ' emsal)</p><p class="muted">' + tot + " Bilgilendirme amaçlıdır.</p>";
+    o.innerHTML = '<div class="bar"><i style="left:' + pos + '%"></i></div><p>Alt: <b>' + fmt(e.min) + '</b> · Ortalama: <b>' + fmt(e.ort) + '</b> · Üst: <b>' + fmt(e.max) + '</b> TL/m² (' + e.adet + ' emsal)</p>' +
+      (e.kaynak ? '<p class="muted">Kaynak: ' + esc(e.kaynak) + "</p>" : "") + '<p class="muted">' + tot + " Bilgilendirme amaçlıdır.</p>";
   }
   es.addEventListener("change", emsal);
-
-  $("#ihaleGrid").innerHTML = Object.keys(D.ihale).map(function (k) { return '<div class="card tile"><b>' + D.ihale[k] + "</b>" + esc(k) + " aktif ihale</div>"; }).join("");
+  emsalOpts();
+  var eEl = function (k) { return document.querySelector('#emsalForm [data-e="' + k + '"]'); };
+  function emsalMsg(t, bad) { var m = $("#emsalMsg"); m.textContent = t; m.classList.toggle("msg-err", !!bad); }
+  $("#emsalForm").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var il = eEl("ilce").value.trim(), mn = area(eEl("min").value), or = area(eEl("ort").value), mx = area(eEl("max").value), ad = area(eEl("adet").value);
+    if (!il) return emsalMsg("İlçe adı gerekli.", true);
+    if (!(mn > 0 && or > 0 && mx > 0)) return emsalMsg("Min., ort. ve maks. TL/m² değerleri 0'dan büyük sayı olmalıdır.", true);
+    if (!(mn <= or && or <= mx)) return emsalMsg("Değerler min. ≤ ort. ≤ maks. sırasında olmalıdır.", true);
+    if (!(ad >= 1) || ad % 1) return emsalMsg("Emsal adedi 1 veya daha büyük tam sayı olmalıdır.", true);
+    var key = emsalKey(il) || il.charAt(0).toLocaleUpperCase("tr") + il.slice(1);
+    D.emsal[key] = { min: mn, ort: or, max: mx, adet: ad, kaynak: eEl("kaynak").value.trim().slice(0, 200) };
+    var ok = save(); emsalOpts(); es.value = key; emsal(); stats();
+    emsalMsg("Emsal kaydedildi." + (ok ? "" : " Uyarı: tarayıcı depolaması kullanılamadı, kayıt oturumla sınırlı."));
+  });
+  $("#emsalDel").addEventListener("click", function () {
+    if (!D.emsal[es.value]) return emsalMsg("Silinecek kayıt yok.", true);
+    delete D.emsal[es.value]; save(); emsalOpts(); emsal(); stats(); emsalMsg("Seçili ilçenin emsal kaydı silindi.");
+  });
 
   /* Elle parsel / çap bilgisi ve plan notu girişi */
   var MF = ["il", "ilce", "mahalle", "ada", "parsel", "pafta", "alan", "nitelik", "imar", "taks", "kaks", "kat", "hmax", "egim", "cephe", "cekme", "notlar"];
@@ -193,38 +239,41 @@
     if (g("kat") !== "" && (kat == null || kat < 1 || kat > 100 || kat % 1)) return err("Kat adedi 1 ile 100 arasında tam sayı olmalıdır.");
     if (g("hmax") !== "" && (hmax == null || hmax <= 0 || hmax > 500)) return err("Hmax (m) pozitif bir sayı olmalıdır.");
     if (g("egim") !== "" && (egim == null || egim < 0 || egim > 100)) return err("Eğim 0 ile 100 arasında olmalıdır.");
+    if (cur.kaynak === "bos") { cur = { kaynak: "elle", geo: null }; D.parcels.unshift(cur); }
     var ilce = g("ilce") || "—";
     cur.il = g("il") || "—"; cur.ilce = emsalKey(ilce) || ilce; cur.mahalle = g("mahalle") || "—"; cur.ada = ada; cur.parsel = parsel; cur.id = ada + "/" + parsel;
     cur.pafta = g("pafta"); cur.nitelik = g("nitelik"); cur.alan = Math.round(alan * 100) / 100; cur.imar = g("imar") || IMAR_YOK;
     cur.taks = taks; cur.kaks = kaks; cur.kat = kat; cur.hmax = hmax; cur.egim = egim == null ? "Veri yok" : egim; cur.cephe = g("cephe") || "Veri yok"; cur.cekme = g("cekme");
     cur.notlar = mEl("notlar").value.trim(); cur.elle = true;
     if (ada && parsel) { var lb = ada + " ada " + parsel + " parsel"; if (D.oneriler.indexOf(lb) < 0) D.oneriler.unshift(lb); }
-    select(cur, true);
-    msg.textContent = "Bilgiler uygulandı. Kartlar, hesaplayıcı, emsal ve asistan bu bilgileri kullanıyor.";
+    select(cur, true); stats();
+    msg.textContent = "Bilgiler uygulandı. Kartlar, hesaplayıcı, emsal ve asistan bu bilgileri kullanıyor." + (save() ? "" : " Uyarı: tarayıcı depolaması kullanılamadı, bilgiler oturumla sınırlı.");
     return true;
   }
   $("#manualForm").addEventListener("submit", function (e) { e.preventDefault(); applyManual(); });
+  $("#wipeData").addEventListener("click", function () {
+    if (!confirm("Bu cihazda kayıtlı tüm parsel ve emsal verileri silinsin mi?")) return;
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    D.parcels = []; D.emsal = {}; D.oneriler = []; cur = EMPTY; select(cur); emsalOpts(); emsal(); stats();
+    var m = $("#manualMsg"); m.classList.remove("msg-err"); m.textContent = "Kayıtlı veriler silindi.";
+  });
   $("#manualReset").addEventListener("click", function () { fillManual(); var m = $("#manualMsg"); m.classList.remove("msg-err"); m.textContent = "Form mevcut değerlere döndürüldü."; });
 
   /* Parsel seçimi */
   function val(v) { return v == null ? "" : v; }
   function select(p, noMap) {
     cur = p; if (!noMap) drawMap(); renderFacts(); fillManual();
-    $("#cAlan").value = val(p.alan); $("#cTaks").value = val(p.taks); $("#cKaks").value = val(p.kaks); $("#cKat").value = val(p.kat);
-    if (!noMap) {
-      var P = pts(p, 400, 260, 70);
-      $("#cmpPolyA").setAttribute("points", P); $("#cmpPolyB").setAttribute("points", P);
-      document.querySelectorAll(".fly polygon").forEach(function (g) { g.setAttribute("points", P); });
-    }
-    es.value = p.ilce; calc(); emsal();
+    $("#cAlan").value = (p.alan > 0 ? p.alan : ""); $("#cTaks").value = val(p.taks); $("#cKaks").value = val(p.kaks); $("#cKat").value = val(p.kat);
+    window.PlatformSelectedGeo = p.geo; if (D.emsal[p.ilce]) es.value = p.ilce; calc(); emsal();
     if (!noMap && window.PlatformMap && window.PlatformMap.onParcel) window.PlatformMap.onParcel(p.geo);
+    if (window.PlatformHooks && window.PlatformHooks.onSelect) window.PlatformHooks.onSelect(p, !!noMap);
   }
   function find(q) {
     q = fold(q); if (!q) return null;
     var m = q.match(/(\d+)\s*(?:ada|\/)\s*(\d+)/), c = q.match(/(\d+\.\d+)\s*,\s*(\d+\.\d+)/);
     return D.parcels.filter(function (p) {
       if (m) return p.ada === +m[1] && p.parsel === +m[2];
-      if (c) return Math.abs(p.merkez[0] - +c[1]) < 0.01 && Math.abs(p.merkez[1] - +c[2]) < 0.01;
+      if (c) return p.merkez && Math.abs(p.merkez[0] - +c[1]) < 0.01 && Math.abs(p.merkez[1] - +c[2]) < 0.01;
       var hay = fold(p.mahalle + " " + p.ilce + " " + p.il);
       return q.split(" ").every(function (w) { return hay.indexOf(w) > -1; });
     })[0] || null;
@@ -252,7 +301,7 @@
   document.addEventListener("click", function (e) { if (!e.target.closest(".search")) sg.hidden = true; });
   $("#searchForm").addEventListener("submit", function (e) {
     e.preventDefault(); sg.hidden = true; var p = find(q.value);
-    if (p) { select(p); location.hash = "#harita"; } else alert("Sonuç bulunamadı. Örnek: 1234 ada 5 parsel");
+    if (p) { select(p); location.hash = "#harita"; } else alert("Kayıtlı parsel bulunamadı. Önce TKGM GeoJSON yükleyin veya parsel bilgisini elle girin.");
   });
 
   /* Ask·Q asistan (yerel yanıt; canlı Groq yanıtı js/live.js içinde, bu kod yedek yoldur) */
@@ -261,7 +310,7 @@
   function toggle(o) { chat.hidden = !o; $("#chatBtn").setAttribute("aria-expanded", o); if (o) $("#chatIn").focus(); }
   $("#chatBtn").addEventListener("click", function () { toggle(chat.hidden); });
   $("#chatClose").addEventListener("click", function () { toggle(false); });
-  say("Merhaba! Ada/parsel (örn. 1234 ada 5 parsel) veya bölge yazın, özet karne hazırlayayım.");
+  say("Merhaba! Yüklediğiniz veya girdiğiniz parseli ada/parsel ile sorun, özet karnesini hazırlayayım.");
   $("#chatForm").addEventListener("submit", function (e) {
     e.preventDefault(); var v = $("#chatIn").value.trim(); if (!v) return; $("#chatIn").value = ""; say(v, true);
     var p = find(v), k = emsalKey(v);
@@ -271,12 +320,13 @@
       say("📍 " + p.mahalle + ", " + p.ilce + " · " + p.ada + "/" + p.parsel + "\nAlan: " + fmt(p.alan) + " m²\nİmar: " + p.imar +
         "\nTAKS " + (p.taks == null ? NA : p.taks) + " · KAKS " + (p.kaks == null ? NA : p.kaks) + " · " + (p.kat == null ? NA : p.kat + " kat") +
         "\nYaklaşık azami inşaat: " + ins + "\nPiyasa emsal: " + (em ? fmt(em.min) + "–" + fmt(em.max) + " TL/m² (ort. " + fmt(em.ort) + ")" : "Yetersiz veri") +
-        (p.notlar ? "\nPlan notları: " + p.notlar : "") + (p.elle ? "\nℹ️ Bilgiler kullanıcı girişidir." : p.kaynak === "ornek" ? "\n⚠️ Bu parsel kurgusal örnek veridir." : "") + "\nBilgilendirme amaçlıdır, resmî belge yerine geçmez.");
+        (p.notlar ? "\nPlan notları: " + p.notlar : "") + (p.elle ? "\nℹ️ Bilgiler kullanıcı girişidir; doğrulanmamıştır." : "") + "\nBilgilendirme amaçlıdır, resmî belge yerine geçmez.");
     } else if (k) {
       var z = D.emsal[k];
-      say(k + " emsal bandı: " + fmt(z.min) + "–" + fmt(z.max) + " TL/m², ortalama " + fmt(z.ort) + " (" + z.adet + " kayıt, örnek veri).");
-    } else say("Bu sorgu için mock veri setinde kayıt yok: Yetersiz veri. Şunu deneyin: 1234 ada 5 parsel, Kızılarık veya Konyaaltı.");
+      say(k + " emsal bandı: " + fmt(z.min) + "–" + fmt(z.max) + " TL/m², ortalama " + fmt(z.ort) + " (" + z.adet + " kayıt" + (z.kaynak ? ", kaynak: " + z.kaynak : "") + ").");
+    } else say("Bu sorgu için kayıt yok: Yetersiz veri. Önce TKGM GeoJSON yükleyin veya parsel bilgisini elle girin; sonra ada/parsel ile sorun.");
   });
 
+  window.PlatformApp = { cur: function () { return cur; }, select: select, refresh: function () { select(cur, true); }, find: find };
   select(cur); cmpMove(); brand(); setLang(langSel.value);
 })();

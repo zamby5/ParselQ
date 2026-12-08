@@ -1,7 +1,7 @@
 /* Canlı entegrasyonlar: Leaflet harita + TKGM GeoJSON yükleme + Groq (Worker proxy) asistanı + Tavily web araması */
 (function () {
   "use strict";
-  var D = window.MOCK, $ = function (s) { return document.querySelector(s); };
+  var D = window.DATA, $ = function (s) { return document.querySelector(s); };
   var statusEl = $("#liveStatus"), map, parcelLayer, leafHost, bases = {};
   var status = function (t) { statusEl.textContent = t; };
   var store = function (k, v) { try { if (v === undefined) return localStorage.getItem(k) || ""; localStorage.setItem(k, v); } catch (e) { return ""; } };
@@ -15,7 +15,7 @@
     bases.sat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "Esri World Imagery" });
     bases.osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" });
     bases.topo = L.tileLayer("https://tile.opentopomap.org/{z}/{x}/{y}.png", { maxZoom: 17, attribution: "© OpenTopoMap, OSM" });
-    map = L.map(leafHost, { layers: [bases.sat] }).setView([36.88, 30.7], 15);
+    map = L.map(leafHost, { layers: [bases.sat] }).setView([39, 35], 6);
     L.control.layers({ "Uydu": bases.sat, "Sokak": bases.osm, "Topoğrafya": bases.topo }).addTo(map);
     var tabMap = { parsel: "sat", yol: "osm", arazi: "topo" };
     document.querySelectorAll("#layerTabs button").forEach(function (b) {
@@ -25,14 +25,15 @@
         bases[k].addTo(map);
       });
     });
-    window.PlatformMap.onParcel(window.PlatformSelectedGeo || D.parcels[0].geo);
+    if (window.PlatformSelectedGeo) window.PlatformMap.onParcel(window.PlatformSelectedGeo);
     setTimeout(function () { map.invalidateSize(); }, 300);
   }
   window.PlatformMap = {
     onParcel: function (geo) {
       window.PlatformSelectedGeo = geo;
       if (!map) return;
-      if (parcelLayer) map.removeLayer(parcelLayer);
+      if (parcelLayer) { map.removeLayer(parcelLayer); parcelLayer = null; }
+      if (!geo) return;
       parcelLayer = L.geoJSON(geo, { style: { color: "#F08A3C", weight: 3, fillOpacity: 0.25 } }).addTo(map);
       map.fitBounds(parcelLayer.getBounds(), { maxZoom: 18, padding: [20, 20] });
     },
@@ -58,6 +59,33 @@
     else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ""); // "1.234" = binlik ayracı
     var n = parseFloat(s); return isNaN(n) ? 0 : n;
   }
+  /* Bir GeoJSON Feature'ını (dosyadan veya TKGM API'den) parsel kaydına çevirir, saklar ve seçer */
+  function ingest(ft, note) {
+    var g = ft && ft.geometry;
+    if (!g || (g.type !== "Polygon" && g.type !== "MultiPolygon")) throw new Error("Polygon geometrisi bulunamadı");
+    var polys = g.type === "Polygon" ? [g.coordinates] : g.coordinates, p = ft.properties || {};
+    var ring = polys[0][0];
+    if (!ring || ring.length < 4) throw new Error("Geçersiz halka (en az 4 nokta gerekir)");
+    var xs = ring.map(function (a) { return a[0]; }), ys = ring.map(function (a) { return a[1]; });
+    if (Math.abs(ys[0]) > 90 || Math.abs(xs[0]) > 180) throw new Error("Koordinatlar WGS84 (boylam, enlem) değil");
+    var ada = +p.adaNo || +p.ada || 0, parsel = +p.parselNo || +p.parsel || 0;
+    var calcArea = polys.reduce(function (s, pl) { return s + ringArea(pl[0]); }, 0);
+    var str = function (v) { return v == null ? "" : String(v).slice(0, 120); };
+    var np = { kaynak: "tkgm", id: ada + "/" + parsel, il: p.ilAd || "—", ilce: p.ilceAd || "—", mahalle: p.mahalleAd || "—", ada: ada, parsel: parsel,
+      pafta: str(p.pafta), nitelik: str(p.nitelik), mevkii: str(p.mevkii),
+      alan: Math.round((num(p.alan) || calcArea) * 100) / 100, taks: null, kaks: null, kat: null, egim: "Veri yok", cephe: "Veri yok", fay: "Veri yok",
+      imar: "İmar bilgisi bulunamadı – belediyeden teyit edilmeli", kaynaklar: [note || "TKGM GeoJSON dosyası"],
+      merkez: [(Math.min.apply(null, ys) + Math.max.apply(null, ys)) / 2, (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2],
+      geo: { type: "Feature", properties: p, geometry: g } };
+    var label = ada + " ada " + parsel + " parsel";
+    D.parcels = D.parcels.filter(function (x) { return !(x.ada === ada && x.parsel === parsel && x.ilce === np.ilce && x.mahalle === np.mahalle); });
+    D.oneriler = D.oneriler.filter(function (s) { return s !== label; });
+    D.parcels.unshift(np); D.oneriler.unshift(label);
+    if (window.PlatformStore) { window.PlatformStore.save(); window.PlatformStore.stats(); }
+    $("#q").value = label; $("#searchForm").requestSubmit(); var mf = $("#manual"); if (mf) mf.open = true;
+    return np;
+  }
+  window.PlatformIngest = ingest;
   $("#geoFile").addEventListener("change", function (e) {
     var f = e.target.files[0]; if (!f) return;
     var rd = new FileReader(), input = e.target;
@@ -65,26 +93,8 @@
       try {
         var j = JSON.parse(rd.result);
         var feats = j.type === "FeatureCollection" ? (j.features || []) : j.type === "Feature" ? [j] : [{ type: "Feature", properties: {}, geometry: j }];
-        var ft = feats[0], g = ft && ft.geometry;
-        if (!g || (g.type !== "Polygon" && g.type !== "MultiPolygon")) throw new Error("Polygon geometrisi bulunamadı");
-        var polys = g.type === "Polygon" ? [g.coordinates] : g.coordinates, p = ft.properties || {};
-        var ring = polys[0][0];
-        if (!ring || ring.length < 4) throw new Error("Geçersiz halka (en az 4 nokta gerekir)");
-        var xs = ring.map(function (a) { return a[0]; }), ys = ring.map(function (a) { return a[1]; });
-        if (Math.abs(ys[0]) > 90 || Math.abs(xs[0]) > 180) throw new Error("Koordinatlar WGS84 (boylam, enlem) değil");
-        var ada = +p.adaNo || +p.ada || 0, parsel = +p.parselNo || +p.parsel || 0;
-        var calcArea = polys.reduce(function (s, pl) { return s + ringArea(pl[0]); }, 0);
-        var np = { kaynak: "tkgm", id: ada + "/" + parsel, il: p.ilAd || "—", ilce: p.ilceAd || "—", mahalle: p.mahalleAd || "—", ada: ada, parsel: parsel,
-          alan: Math.round(num(p.alan) || calcArea), taks: null, kaks: null, kat: null, egim: "Veri yok", cephe: "Veri yok", fay: "Veri yok",
-          imar: "İmar bilgisi bulunamadı – belediyeden teyit edilmeli",
-          merkez: [(Math.min.apply(null, ys) + Math.max.apply(null, ys)) / 2, (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2],
-          geo: { type: "Feature", properties: p, geometry: g } };
-        var label = ada + " ada " + parsel + " parsel";
-        D.parcels = D.parcels.filter(function (x) { return !(x.ada === ada && x.parsel === parsel); });
-        D.oneriler = D.oneriler.filter(function (s) { return s !== label; });
-        D.parcels.unshift(np); D.oneriler.unshift(label);
-        $("#q").value = label; $("#searchForm").requestSubmit(); var mf = $("#manual"); if (mf) mf.open = true;
-        status(ada + "/" + parsel + " yüklendi. Ada/parsel, imar ve plan bilgisi dosyada yoksa aşağıdaki ‘elle gir’ formundan ekleyebilirsiniz." +
+        var np = ingest(feats[0]);
+        status(np.ada + "/" + np.parsel + " yüklendi. İmar ve plan bilgisi dosyada yoksa aşağıdaki ‘elle gir’ formundan ekleyebilirsiniz." +
           (feats.length > 1 ? " Dosyada " + feats.length + " kayıt var, yalnızca ilki yüklendi." : ""));
       } catch (err) { status("GeoJSON okunamadı: " + err.message); }
       input.value = "";
@@ -99,6 +109,7 @@
        POST <worker>/tavily  gövde {query,max_results} -> {answer?, results:[{title,url,content}]} */
   var DEFAULT_WORKER = "https://groq-proxy.miyicioglu.workers.dev/";
   var workerUrl = function () { return store("workerUrl") || DEFAULT_WORKER; };
+  window.PlatformWorker = { url: workerUrl, status: status };
   var wi = $("#workerUrl"); wi.value = workerUrl();
   wi.addEventListener("change", function () {
     var v = wi.value.trim();
@@ -108,17 +119,17 @@
   });
   var form = $("#chatForm"), input = $("#chatIn"), msgs = $("#msgs"), hist = [], bypass = false;
   function add(t, u) { var d = document.createElement("div"); d.className = "m" + (u ? " u" : ""); d.textContent = t; msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight; return d; }
-  function src(p) { return p.elle ? "KULLANICI GİRİŞİ" : p.kaynak === "ornek" ? "KURGUSAL ÖRNEK" : "TKGM yüklemesi"; }
+  function src(p) { return p.elle ? "KULLANICI GİRİŞİ" : "TKGM yüklemesi"; }
   function context() {
     var sel = Array.prototype.map.call(document.querySelectorAll("#facts div"), function (d) { return d.children[0].textContent + ": " + d.children[1].textContent; }).join("; ");
     var all = D.parcels.map(function (p) {
       var im = p.taks != null && p.kaks != null && p.kat != null ? "TAKS " + p.taks + ", KAKS " + p.kaks + ", " + p.kat + " kat" : "imar katsayıları: veri yok";
       return p.ada + "/" + p.parsel + " " + p.mahalle + "/" + p.ilce + ", " + p.alan + " m², " + p.imar + ", " + im + (p.nitelik ? ", nitelik: " + p.nitelik : "") + (p.cekme ? ", çekme: " + p.cekme : "") + (p.notlar ? ", plan notları: " + p.notlar : "") + " [" + src(p) + "]";
-    }).join("\n");
+    }).join("\n") || "(kayıtlı parsel yok)";
     var pn = $("#planNotes"); if (pn && !pn.hidden) sel += "; Plan notları: " + pn.querySelector("p").textContent;
-    return "Seçili parsel: " + sel + "\nBilinen parseller:\n" + all + "\nPiyasa emsal (TL/m²) [KURGUSAL ÖRNEK]: " + JSON.stringify(D.emsal) + "\nAktif ihale sayıları [KURGUSAL ÖRNEK]: " + JSON.stringify(D.ihale);
+    return "Seçili parsel: " + sel + "\nBilinen parseller:\n" + all + "\nKullanıcının girdiği emsal kayıtları (TL/m², doğrulanmamış): " + (Object.keys(D.emsal).length ? JSON.stringify(D.emsal) : "yok");
   }
-  var SYS = "Sen Ask·Q gayrimenkul asistanısın. Yalnızca BAĞLAM ve (varsa) WEB SONUÇLARI'ndaki verilere dayan; veri yoksa 'Yetersiz veri' de, tahmin üretme. [KURGUSAL ÖRNEK] etiketli verileri gerçekmiş gibi sunma, yanıtında örnek veri olduğunu belirt. 'Değerleme' ve 'Ekspertiz' kelimelerini asla kullanma; 'Piyasa Emsal Analizi' veya 'Fiyat Analizi' de. Yanıtın bilgilendirme amaçlıdır, resmî belge yerine geçmez. Kısa ve net Türkçe yaz.";
+  var SYS = "Sen Ask·Q gayrimenkul asistanısın. Yalnızca BAĞLAM ve (varsa) WEB SONUÇLARI'ndaki verilere dayan; veri yoksa 'Yetersiz veri' de, tahmin üretme. [KULLANICI GİRİŞİ] etiketli bilgileri doğrulanmamış kullanıcı beyanı olarak an; BAĞLAMDA olmayan parsel, fiyat, imar veya ihale bilgisi uydurma. 'Değerleme' ve 'Ekspertiz' kelimelerini asla kullanma; 'Piyasa Emsal Analizi' veya 'Fiyat Analizi' de. Yanıtın bilgilendirme amaçlıdır, resmî belge yerine geçmez. Kısa ve net Türkçe yaz.";
   /* Tavily yalnızca bağlamda olmayan güncel/dış konularda çağrılır (yerel veriyle cevaplanabilen "piyasa/fiyat/bölge" soruları hariç) */
   var TAVILY_PATH = "tavily", WEB_RE = /güncel|haber|ilan|ihale|kredi|faiz|mevzuat|yasa|imar (planı|değişikliği)|son dakika|ara:/i;
   function web(q) {
