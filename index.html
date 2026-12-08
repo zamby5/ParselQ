@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="system">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parsel & İmar Platformu | Sanaldrone · Ask·Q</title>
+<meta name="description" content="Parsel sorgulama, imar analizi, piyasa emsal analizi ve sanal drone tanıtım modülleri tek arayüzde.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#14305A">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<a class="skip" href="#ana">İçeriğe geç</a>
+<header class="top">
+  <button class="icon-btn" id="menuBtn" aria-label="Menüyü aç" aria-haspopup="dialog">☰</button>
+  <a class="brand" href="#hero">Parsel<span>Platform</span></a>
+  <nav class="nav-desk" aria-label="Ana menü">
+    <a href="#harita">Harita</a><a href="#imar">İmar</a><a href="#drone">Sanal Drone</a><a href="#piyasa">Piyasa</a>
+  </nav>
+  <label class="sel"><span class="sr">Dil</span>
+    <select id="langSel"><option value="tr">TR</option><option value="en">EN</option><option value="ru">RU</option><option value="de">DE</option></select></label>
+  <label class="sel"><span class="sr">Tema</span>
+    <select id="themeSel"><option value="system">Sistem</option><option value="light">Açık</option><option value="dark">Koyu</option></select></label>
+</header>
+
+<dialog id="drawer" class="drawer" aria-label="Menü">
+  <button class="icon-btn close" id="drawerClose" aria-label="Kapat">✕</button>
+  <nav aria-label="Çekmece menü">
+    <a href="#harita">İnteraktif Harita</a><a href="#imar">İmar & İnşaat Alanı</a>
+    <a href="#drone">Sanal Drone Stüdyosu</a><a href="#piyasa">Piyasa Emsal Analizi</a><a href="#ihale">İhale Takip</a>
+  </nav>
+</dialog>
+
+<main id="ana">
+<section id="hero" class="hero">
+  <h1>Parsel, imar ve piyasa verisi <em>tek ekranda</em></h1>
+  <p>Ada/parsel, mahalle veya koordinat yazın; imar durumu, inşaat alanı ve piyasa emsal bilgisini anında görün.</p>
+  <form class="search" id="searchForm" role="search" autocomplete="off">
+    <label class="sr" for="q">Ada/parsel, il/ilçe/mahalle veya koordinat</label>
+    <input id="q" type="text" role="combobox" aria-expanded="false" aria-controls="sugg" aria-autocomplete="list" placeholder="Örn: 123 ada 4 parsel veya mahalle adı">
+    <button class="btn" type="submit">Sorgula</button>
+    <ul id="sugg" role="listbox" hidden></ul>
+  </form>
+  <div class="stats" aria-label="Platform sayaçları">
+    <div><b id="stParsel" data-count="0">0</b><small>Kayıtlı parsel</small></div>
+    <div><b id="stIlce" data-count="0">0</b><small>Emsal ilçesi</small></div>
+    <div><b id="stEmsal" data-count="0">0</b><small>Emsal kaydı</small></div>
+  </div>
+</section>
+
+<section id="harita" class="sec">
+  <h2>İnteraktif Harita & 3B Arazi</h2>
+  <div class="card">
+    <div class="tabs" role="tablist" aria-label="Katmanlar" id="layerTabs">
+      <button role="tab" aria-controls="map" aria-selected="true" data-layer="parsel">Parsel</button>
+      <button role="tab" aria-controls="map" aria-selected="false" data-layer="imar">İmar Planı</button>
+      <button role="tab" aria-controls="map" aria-selected="false" data-layer="arazi">3B Arazi/Eğim</button>
+      <button role="tab" aria-controls="map" aria-selected="false" data-layer="yol">Yol Cephesi</button>
+      <button role="tab" aria-controls="map" aria-selected="false" data-layer="fay">Deprem/Fay</button>
+    </div>
+    <div class="map" id="map" role="img" aria-label="Parsel haritası önizlemesi"><svg id="mapSvg" viewBox="0 0 400 260" preserveAspectRatio="xMidYMid slice"></svg></div>
+    <p class="muted" id="mapNote">Harita katmanları sekmelerle senkron çalışır. TKGM Parsel Sorgu'dan indirdiğiniz GeoJSON dosyasını yükleyerek gerçek parseli haritaya ve analiz kartlarına aktarabilirsiniz.</p>
+    <div class="maptools">
+      <label class="inline">TKGM GeoJSON yükle<input type="file" id="geoFile" accept=".geojson,.json,application/geo+json,application/json"></label>
+      <label class="inline">Worker URL (Groq proxy)<input type="text" id="workerUrl" placeholder="https://adiniz.workers.dev" autocomplete="off"></label>
+      <button class="btn ghost" type="button" id="wkTest">Worker bağlantısını test et</button>
+      <span class="muted" id="liveStatus" aria-live="polite"></span>
+    </div>
+    <div class="links" id="linkPanel" hidden></div>
+    <details class="manual" id="tkgmBox">
+      <summary>TKGM'den ada/parsel ile getir</summary>
+      <form class="mform" id="tkForm" novalidate>
+        <label>İl<select id="tkIl"></select></label>
+        <label>İlçe<select id="tkIlce" disabled></select></label>
+        <label>Mahalle<select id="tkMah" disabled></select></label>
+        <label>Ada<input id="tkAda" type="text" inputmode="numeric" autocomplete="off"></label>
+        <label>Parsel<input id="tkParsel" type="text" inputmode="numeric" autocomplete="off"></label>
+        <div class="wide row"><button class="btn" type="submit">TKGM'den getir</button></div>
+        <p class="muted wide" id="tkMsg" aria-live="polite">Worker üzerinden TKGM Parsel Sorgu servisine bağlanır.</p>
+      </form>
+    </details>
+    <dl class="facts" id="facts"></dl>
+    <div class="notes" id="planNotes" hidden><b>Plan notları</b><p></p></div>
+    <div class="envrow"><button class="btn ghost" type="button" id="envBtn">Çevre verisini getir (kot, eğim, yol)</button><span class="muted" id="envMsg" aria-live="polite"></span></div>
+    <p class="muted">Kot ve eğim: AWS Terrain Tiles (SRTM, ~30 m); yol: © OpenStreetMap katkıcıları. Çevre eğimi parsel içi eğim değildir.</p>
+    <details class="manual" id="manual">
+      <summary>Parsel / çap bilgilerini ve plan notlarını elle gir</summary>
+      <form class="mform" id="manualForm" novalidate>
+        <label>İl<input type="text" inputmode="text" data-f="il" autocomplete="off"></label>
+        <label>İlçe<input type="text" inputmode="text" data-f="ilce" autocomplete="off"></label>
+        <label>Mahalle<input type="text" inputmode="text" data-f="mahalle" autocomplete="off"></label>
+        <label>Ada<input type="text" inputmode="decimal" data-f="ada" autocomplete="off"></label>
+        <label>Parsel<input type="text" inputmode="decimal" data-f="parsel" autocomplete="off"></label>
+        <label>Pafta<input type="text" inputmode="text" data-f="pafta" autocomplete="off"></label>
+        <label>Alan (m²)<input type="text" inputmode="decimal" data-f="alan" autocomplete="off"></label>
+        <label>Nitelik<input type="text" inputmode="text" data-f="nitelik" autocomplete="off"></label>
+        <label>İmar durumu<input type="text" inputmode="text" data-f="imar" autocomplete="off"></label>
+        <label>TAKS<input type="text" inputmode="decimal" data-f="taks" autocomplete="off"></label>
+        <label>KAKS<input type="text" inputmode="decimal" data-f="kaks" autocomplete="off"></label>
+        <label>Kat adedi<input type="text" inputmode="numeric" data-f="kat" autocomplete="off"></label>
+        <label>Hmax (m)<input type="text" inputmode="decimal" data-f="hmax" autocomplete="off"></label>
+        <label>Eğim (%)<input type="text" inputmode="decimal" data-f="egim" autocomplete="off"></label>
+        <label>Yol cephesi<input type="text" inputmode="text" data-f="cephe" autocomplete="off"></label>
+        <label>Çekme mesafeleri<input type="text" inputmode="text" data-f="cekme" autocomplete="off"></label>
+        <label class="wide">Plan notları (isteğe bağlı)<textarea data-f="notlar" rows="4" maxlength="2000" placeholder="Örn: Plan notu 12: yapı yaklaşma mesafesi 5 m; çatı eğimi en fazla %33"></textarea></label>
+        <div class="wide row"><button class="btn" type="submit">Uygula</button><button class="btn ghost" type="button" id="manualReset">Sıfırla</button><button class="btn ghost" type="button" id="wipeData">Kayıtlı tüm verileri sil</button></div>
+        <p class="muted wide" id="manualMsg" aria-live="polite">Boş bıraktığın alan "Veri yok" olur. Girdiğin bilgiler kullanıcı girişi olarak işaretlenir, resmî belge yerine geçmez.</p>
+      </form>
+    </details>
+  </div>
+</section>
+
+<section id="imar" class="sec">
+  <h2>İmar Durumu & İnşaat Alanı</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3>Uydu / Sokak Haritası Karşılaştırma</h3>
+      <div class="cmp" id="cmp">
+        <div class="cmp-a" id="cmpA" aria-hidden="true"><span>Sokak haritası</span></div>
+        <div class="cmp-b" id="cmpB" aria-hidden="true"><span>Uydu</span></div>
+        <div class="cmp-line" id="cmpLine"></div>
+      </div>
+      <label class="sr" for="cmpRange">Uydu ve sokak haritası karşılaştırma sürgüsü</label>
+      <input type="range" id="cmpRange" min="0" max="100" value="50">
+      <p class="muted" id="cmpNote"></p>
+    </div>
+    <div class="card">
+      <h3>Yaklaşık İnşaat Alanı</h3>
+      <div class="form">
+        <label>Parsel m²<input id="cAlan" type="number" min="0" step="1" value="850"></label>
+        <label>TAKS<input id="cTaks" type="number" min="0" max="1" step="0.01" value="0.30"></label>
+        <label>KAKS (Emsal)<input id="cKaks" type="number" min="0" step="0.01" value="1.20"></label>
+        <label>Kat adedi<input id="cKat" type="number" min="1" step="1" value="4"></label>
+      </div>
+      <div class="result" id="calcOut" aria-live="polite"></div>
+    </div>
+  </div>
+</section>
+
+<section id="drone" class="sec">
+  <h2>Sanal Drone & 360° Tanıtım Stüdyosu</h2>
+  <div class="grid3" id="formats">
+    <figure class="prev r916"><div class="frame"><span class="logo">LOGO</span><div class="fly" aria-hidden="true"></div><button type="button" class="play" aria-pressed="false" aria-label="Önizlemeyi oynat">▶</button></div><figcaption>Dikey 9:16 · Reels/Story</figcaption></figure>
+    <figure class="prev r11"><div class="frame"><span class="logo">LOGO</span><div class="fly" aria-hidden="true"></div><button type="button" class="play" aria-pressed="false" aria-label="Önizlemeyi oynat">▶</button></div><figcaption>Kare 1:1 · Gönderi</figcaption></figure>
+    <figure class="prev r169"><div class="frame"><span class="logo">LOGO</span><div class="fly" aria-hidden="true"></div><button type="button" class="play" aria-pressed="false" aria-label="Önizlemeyi oynat">▶</button></div><figcaption>Yatay 16:9 · YouTube/Web</figcaption></figure>
+  </div>
+  <p class="muted">Önizleme, parselin sabit uydu karoları üzerinde basit bir kamera hareketidir; gerçek uçuş videosu değildir. Video kaydı için parseli indirip ayrı Drone Parsel Sim uygulamasına yükleyin.</p>
+  <div class="envrow"><button class="btn" type="button" id="exportGeo">Seçili parseli GeoJSON indir (Drone Parsel Sim için)</button><span class="muted" id="exportMsg" aria-live="polite"></span></div>
+  <div class="card form brand">
+    <label>Danışman / Ofis<input id="bName" type="text" value="Ofis Adı"></label>
+    <label>Telefon<input id="bPhone" type="text" value="0 (5xx) xxx xx xx"></label>
+    <label>Marka rengi<input id="bColor" type="color" value="#F08A3C"></label>
+    <div class="contact" id="bCard" aria-live="polite"></div>
+  </div>
+</section>
+
+<section id="piyasa" class="sec">
+  <h2>Piyasa Emsal Analizi</h2>
+  <div class="card">
+    <label class="inline">İlçe <select id="emsalSel"></select></label>
+    <div id="emsalOut" aria-live="polite"></div>
+    <p class="muted">Emsal verileri sizin girdiğiniz kayıtlardır; kaynak ve tarihini belirtmeniz önerilir.</p>
+    <div class="envrow"><button class="btn ghost" type="button" id="emsalWeb">Web'de emsal ara (Tavily)</button>
+      <select id="emsalTur" aria-label="Emsal türü"><option value="satılık arsa">Arsa</option><option value="satılık tarla">Tarla</option><option value="satılık daire">Konut</option></select></div>
+    <p class="muted" id="emsalWebMsg" aria-live="polite"></p>
+    <div class="results" id="emsalWebOut"></div>
+    <details class="manual" id="emsalManual">
+      <summary>Emsal verisi ekle</summary>
+      <form class="mform" id="emsalForm" novalidate>
+        <label>İlçe<input type="text" data-e="ilce" autocomplete="off"></label>
+        <label>Min. (TL/m²)<input type="text" inputmode="decimal" data-e="min" autocomplete="off"></label>
+        <label>Ort. (TL/m²)<input type="text" inputmode="decimal" data-e="ort" autocomplete="off"></label>
+        <label>Maks. (TL/m²)<input type="text" inputmode="decimal" data-e="max" autocomplete="off"></label>
+        <label>Emsal adedi<input type="text" inputmode="numeric" data-e="adet" autocomplete="off"></label>
+        <label class="wide">Kaynak ve tarih (isteğe bağlı)<input type="text" data-e="kaynak" maxlength="200" placeholder="Örn: kendi emsal çalışmanız, 2026-12" autocomplete="off"></label>
+        <div class="wide row"><button class="btn" type="submit">Kaydet</button><button class="btn ghost" type="button" id="emsalDel">Seçili ilçeyi sil</button></div>
+        <p class="muted wide" id="emsalMsg" aria-live="polite"></p>
+      </form>
+    </details>
+  </div>
+</section>
+
+<section id="ihale" class="sec">
+  <h2>İhale Takip Panosu</h2>
+  <div class="card">
+    <form class="mform" id="ihForm" novalidate>
+      <label>İl / İlçe<input id="ihYer" type="text" placeholder="Örn: Antalya Kepez" autocomplete="off"></label>
+      <label>Tür<select id="ihTur"><option value="gayrimenkul satış ihalesi">Satış</option><option value="kiralama ihalesi">Kiralama</option><option value="arsa ihalesi">Arsa</option><option value="icra satış ihalesi">İcra</option></select></label>
+      <label>Dönem<select id="ihSure"><option value="month">Son 30 gün</option><option value="year">Son 1 yıl</option><option value="">Tümü</option></select></label>
+      <label class="chk"><input type="checkbox" id="ihResmi"> Yalnızca ilan.gov.tr ve ekap.kik.gov.tr</label>
+      <div class="wide row"><button class="btn" type="submit">İhale ara</button></div>
+    </form>
+    <p class="muted" id="ihMsg" aria-live="polite">Sonuçlar Tavily web aramasından gelir; doğrulanmamıştır, ilanı kaynağında teyit edin.</p>
+    <div class="results" id="ihOut"></div>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <p><b>Yasal Uyarı:</b> Bu uygulama kendi parsel, emsal veya ihale verisini içermez; gösterilen bilgiler yüklediğiniz TKGM GeoJSON dosyasından ve sizin girdiğiniz kayıtlardan gelir ve doğrulanmamıştır. Harita, imar ve fiyat bilgileri bilgilendirme amaçlıdır; resmî belge yerine geçmez. Sanal drone ve 360° görünümler bilgisayar üretimi canlandırmadır. Karar öncesi ilgili kurumlardan güncel bilgi alınmalıdır.</p>
+</footer>
+
+<nav class="bottom" aria-label="Alt menü">
+  <a href="#hero">Ana</a><a href="#harita">Harita</a><a href="#imar">İmar</a><a href="#drone">Drone</a><a href="#piyasa">Piyasa</a>
+</nav>
+
+<button class="fab" id="chatBtn" aria-label="Asistanı aç" aria-expanded="false" aria-controls="chat">💬</button>
+<section class="chat" id="chat" hidden aria-label="Ask·Q Gayrimenkul Asistanı">
+  <header><b>Ask·Q Asistan</b><button class="icon-btn" id="chatClose" aria-label="Kapat">✕</button></header>
+  <div class="msgs" id="msgs" role="log" aria-live="polite"></div>
+  <form id="chatForm"><label class="sr" for="chatIn">Mesaj</label><input id="chatIn" placeholder="Örn: 123 ada 4 parsel" autocomplete="off"><button class="btn" type="submit">Gönder</button></form>
+</section>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="data/store.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/app.js"></script>
+<script src="js/live.js"></script>
+<script src="js/connect.js"></script>
+<script src="js/pwa.js"></script>
+</body>
+</html>
